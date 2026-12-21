@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пост кардиохирургии</title><style>
 *{box-sizing:border-box}body{font:16px system-ui;background:#edf3f7;color:#152d40;margin:0}main{max-width:980px;margin:auto;padding:20px}button,input,select,textarea{font:inherit;padding:.45em;border:1px solid #8a9eae;border-radius:6px}button{background:white;cursor:pointer;margin:3px}button[aria-pressed=true]{background:#184e70;color:white}section,details{background:white;padding:14px;margin:12px 0;border-radius:8px}label{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0;border-bottom:1px solid #e6edf2}input,textarea,select{width:100%;min-width:0}summary{cursor:pointer}output{display:block;margin:10px 0}@media(max-width:550px){label{grid-template-columns:1fr}}
-.patients{display:flex;flex-wrap:wrap;gap:4px}.patients button{text-align:left}.patients button small{display:block}input[type=checkbox]{width:auto;justify-self:start}.table-scroll{overflow-x:auto}.table-scroll table{border-collapse:collapse;width:100%;min-width:620px}.table-scroll th,.table-scroll td{padding:8px;text-align:left;border-bottom:1px solid #dfe7ee}.table-scroll label{display:block;padding:0;border:0}.table-scroll label span{display:none}.table-scroll textarea{min-width:135px}.patients button.checked-card,section.checked-card{background:#d9f4e0;color:#194727;border-color:#4f9a62}.patients button.checked-card[aria-pressed=true]{outline:2px solid #28643a;outline-offset:1px}.remove-card{color:#8f1c27}.lab-table table{min-width:420px}.lab-table input.lab-up{background:#ffe5e5;color:#8e2020}.lab-table input.lab-down{background:#d9f4e0;color:#194727}.lab-table small{display:block}</style><main><h1>Пост кардиохирургии</h1><p>Учебный прототип. Только вымышленные данные. Не заменяет медицинскую документацию.</p><p id="status" role="status">Загрузка интерфейса…</p><section aria-label="Google Drive"><h2>Вход через Google</h2><button type="button" id="google-connect">Войти через Google</button><button type="button" id="google-disconnect" disabled>Выйти</button><p id="google-status" role="status">Карточки хранятся в браузере.</p></section><nav id="tabs" aria-label="Категории"></nav><div id="view"></div><noscript>Для работы помощника включите JavaScript.</noscript></main><script>
+.patients{display:flex;flex-wrap:wrap;gap:4px}.patients button{text-align:left}.patients button small{display:block}input[type=checkbox]{width:auto;justify-self:start}.table-scroll{overflow-x:auto}.table-scroll table{border-collapse:collapse;width:100%;min-width:620px}.table-scroll th,.table-scroll td{padding:8px;text-align:left;border-bottom:1px solid #dfe7ee}.table-scroll label{display:block;padding:0;border:0}.table-scroll label span{display:none}.table-scroll textarea{min-width:135px}.patients button.checked-card,section.checked-card{background:#d9f4e0;color:#194727;border-color:#4f9a62}.patients button.checked-card[aria-pressed=true]{outline:2px solid #28643a;outline-offset:1px}.remove-card{color:#8f1c27}.lab-table table{min-width:420px}.lab-table input.lab-up{background:#ffe5e5;color:#8e2020}.lab-table input.lab-down{background:#d9f4e0;color:#194727}.lab-table small{display:block}</style><main><h1>Пост кардиохирургии</h1><p>Учебный прототип. Только вымышленные данные. Не заменяет медицинскую документацию.</p><p id="status" role="status">Загрузка интерфейса…</p><section aria-label="Google Drive"><h2>Вход через Google</h2><button type="button" id="google-connect">Войти через Google</button><button type="button" id="google-disconnect" disabled>Выйти</button><button type="button" id="firestore-save" disabled>Сохранить копию в Firestore</button><p id="firestore-save-status" role="status"></p><p id="google-status" role="status">Карточки хранятся в браузере.</p></section><nav id="tabs" aria-label="Категории"></nav><div id="view"></div><noscript>Для работы помощника включите JavaScript.</noscript></main><script>
 'use strict';
 const names=['Перевязки','Курация','Дежурство','Тяжёлые больные (ОРИТ)','Первичный осмотр'];
 const key='cardioChecklistStandalone1', status=document.getElementById('status'), view=document.getElementById('view'), tabs=document.getElementById('tabs');
@@ -72,6 +72,26 @@ else try{
  const [{initializeApp},a]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js')]);
  const auth=a.getAuth(initializeApp(firebaseConfig));
  await a.setPersistence(auth,a.browserSessionPersistence);
+ const backup=document.getElementById('firestore-save'), backupStatus=document.getElementById('firestore-save-status');
+ let busy=false;
+ a.onAuthStateChanged(auth,user=>{backup.disabled=busy||!user;backupStatus.textContent='';});
+ backup.onclick=async()=>{
+  const user=auth.currentUser;if(!user||busy)return;
+  const count=db.reduce((n,list)=>n+list.length,0);
+  if(!count){backupStatus.textContent='Нет карточек для сохранения.';return;}
+  if(!confirm(`Сохранить в Firestore копию карточек (${count})? Продолжайте только для вымышленных данных.`))return;
+  busy=true;backup.disabled=true;backupStatus.textContent='Сохраняю копию…';
+  try{
+   const payload=JSON.stringify(db);
+   if(new TextEncoder().encode(payload).length>800000){backupStatus.textContent='Копия слишком большая. Локальные записи не изменены.';return;}
+   const f=await import(base+'firebase-firestore.js');
+   if(auth.currentUser?.uid!==user.uid)return;
+   const ref=await f.addDoc(f.collection(f.getFirestore(auth.app),'users',user.uid,'backups'),{schemaVersion:1,payload,createdAt:f.serverTimestamp()});
+   if(auth.currentUser?.uid===user.uid)backupStatus.textContent='Копия сохранена. ID: '+ref.id;
+  }catch(e){if(auth.currentUser?.uid===user.uid)backupStatus.textContent=e.code==='permission-denied'?'Firestore отказал в доступе. Проверьте опубликованные правила доступа.':'Не удалось сохранить копию. Локальные записи не изменены.';}
+  finally{busy=false;backup.disabled=!auth.currentUser;}
+ };
+
  const provider=new a.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
  a.onAuthStateChanged(auth,user=>{enter.disabled=!!user;leave.disabled=!user;info.textContent=user?'Вы вошли как '+(user.email||'пользователь Google')+'. Синхронизация пока не включена.':'Вы не вошли. Карточки остаются в этом браузере.';});
  enter.onclick=async()=>{enter.disabled=true;try{await a.signInWithPopup(auth,provider);}catch(e){const messages={'auth/unauthorized-domain':'Добавьте домен сайта в Authorized domains в Firebase.','auth/operation-not-allowed':'Включите способ входа Google в Firebase.','auth/popup-blocked':'Разрешите всплывающие окна и повторите вход.','auth/popup-closed-by-user':'Окно входа закрыто.'};info.textContent=messages[e.code]||'Войти не удалось. Попробуйте ещё раз.';enter.disabled=false;}};
