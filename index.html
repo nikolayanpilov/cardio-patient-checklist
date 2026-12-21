@@ -55,7 +55,15 @@ const form=el('section',view);if(tab===2||tab===3){btn(form,'+ Осмотр',()=
 render();
 
 </script><script type="module">
-const firebaseConfig = null; // Вставьте объект конфигурации веб-приложения из Firebase Console.
+const firebaseConfig = {
+  apiKey: "AIzaSyD3_MOxhQ7dLUFF3G57K7smvW_GMmCMroI",
+  authDomain: "cardio-patient-checklist.firebaseapp.com",
+  projectId: "cardio-patient-checklist",
+  storageBucket: "cardio-patient-checklist.firebasestorage.app",
+  messagingSenderId: "533981416206",
+  appId: "1:533981416206:web:a545ee42905c79977de55f",
+  measurementId: "G-MHJKKZYTMK"
+};
 const enter=document.getElementById('google-connect'), leave=document.getElementById('google-disconnect'), info=document.getElementById('google-status');
 enter.disabled=true;
 if(!firebaseConfig){info.textContent='Для входа нужна конфигурация веб-приложения Firebase.';}
