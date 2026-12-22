@@ -48,9 +48,30 @@ function expanded(parent,o){
  if(tab===1){const g=group(parent,'Курация');pick(g,o,'Больничный лист','Нужен|Не нужен');for(const k of ['Дата следующего больничного листа','Дата выписки'])field(g,o,k,k,'date');for(const k of ['Осложнения','Диагностика и лечение'])memo(g,o,k);}
  if(tab===4){const g=group(parent,'Анамнез и осмотр');fields(g,o,['Рост, см','Вес, кг']);pick(g,o,'Больничный лист','Нужен|Не нужен');for(const k of ['Жалобы','Вредные привычки','Принимаемые препараты','Хронические заболевания','Перенесённые операции','Аллергии','Наследственность','Анамнез болезни'])memo(g,o,k);const z=group(parent,'Исследования');const wrap=el('div',z);wrap.className='table-scroll';const table=el('table',wrap);const head=el('tr',el('thead',table));for(const title of ['Исследование','Проверено','Дата результата','Примечание'])el('th',head,title).scope='col';const body=el('tbody',table);for(const k of ['ОАК, ОАМ, БХ, коагулограмма','Инфекции, группа крови','ЭхоКГ','ЭГДС','ФВД','ЭКГ, Холтер','МСКТ ОГК','УЗДГ БЦА','УЗДГ артерий н/к','УЗДГ вен н/к','УЗИ ОБП + почки + ЩЖ','МСКТ аорты, КАГ','Заключения специалистов','Заключение стоматолога']){const d=o.exams??={}, x=d[k]??={}, r=el('tr',body);el('th',r,k).scope='row';for(const [key,title,type] of [['done','Проверено','checkbox'],['date','Дата результата','date'],['note','Примечание','memo']]){const n=field(el('td',r),x,key,title,type);n.setAttribute('aria-label',k+' — '+title);}}}
 }
-function render(){tabs.replaceChildren();view.replaceChildren();names.forEach((s,i)=>btn(tabs,s,()=>{tab=i;patient=visit=-1;render();}).setAttribute('aria-pressed',String(tab===i)));const list=db[tab], selector=el('section',view);btn(selector,'+ Пациент: '+names[tab],()=>{list.push({card:{},form:{},visits:[]});patient=list.length-1;visit=-1;save();render();});el('h2',selector,'Пациенты — '+names[tab]);const row=el('div',selector);row.className='patients';const caption=(p,i)=>(p.card.name||'Карточка '+(i+1))+(p.card.room?' · палата '+p.card.room:'');const entries=list.map((p,i)=>({p,i}));if(tab===0)entries.sort((a,b)=>Number(!!b.p.card.dressingChecked)-Number(!!a.p.card.dressingChecked));const buttons=[];entries.forEach(({p,i})=>{const b=btn(row,caption(p,i),()=>{patient=i;visit=p.visits.length-1;render();view.querySelector('.patients [aria-pressed=true]')?.focus();});b.setAttribute('aria-pressed',String(i===patient));b.classList.toggle('checked-card',tab===0&&!!p.card.dressingChecked);buttons[i]=b;});if(!list.length)el('p',row,'В этой категории пока нет пациентов.');const p=list[patient];if(!p)return;
+let notesOpen=false;
+const notesKey=key+':notes';
+function printSheet(title,header,rows){
+ const w=window.open('','_blank');if(!w){alert('Разрешите всплывающие окна для печати.');return;}
+ const d=w.document;d.title=title;const add=(tag,parent,text)=>{const n=d.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;};
+ add('style',d.head,`@page{size:A4 portrait;margin:10mm}body{margin:0;color:#111;font-family:Arial,sans-serif}.sheet{width:190mm;font-size:10pt;line-height:1.15;overflow-wrap:anywhere}h1{font-size:1.4em;margin:0 0 6px}p{margin:0 0 5px;white-space:pre-wrap}.rows{column-count:2;column-gap:5mm}.entry{break-inside:avoid;border-bottom:1px solid #ddd}.controls{margin:8px 0}@media print{.controls{display:none}}`);
+ const controls=add('div',d.body);controls.className='controls';const b=add('button',controls,'Печать / Сохранить как PDF');const hint=add('p',controls);
+ const sheet=add('article',d.body);sheet.className='sheet';add('h1',sheet,title);add('p',sheet,header);const body=add('div',sheet);body.className='rows';for(const [k,v] of rows){const line=add('p',body);line.className='entry';if(k)add('strong',line,k+': ');line.append(d.createTextNode(v));}
+ let size=10;while(sheet.getBoundingClientRect().height>273*96/25.4&&size>8){size-=0.5;sheet.style.fontSize=size+'pt';}
+ hint.textContent=sheet.getBoundingClientRect().height>273*96/25.4?'Запись не помещается на один лист при читаемом размере. Проверьте предпросмотр: текст не обрезается.':'Выберите A4, масштаб 100% и отключите колонтитулы. Проверьте число страниц в предпросмотре.';
+ b.onclick=()=>w.print();
+}
+function printVisit(form,p,a){
+ const rows=[];for(const label of form.querySelectorAll('label')){const n=label.querySelector('input,textarea,select');if(!n||!n.value||n.type==='datetime-local'||n.type==='checkbox'&&!n.checked)continue;const names=[];for(let g=label.closest('details');g&&form.contains(g);g=g.parentElement.closest('details')){const t=g.querySelector(':scope > summary')?.textContent;if(t)names.unshift(t);}
+ const fieldName=n.getAttribute('aria-label')||label.querySelector('span')?.textContent||'';rows.push([[...names,fieldName].filter(Boolean).join(' / '),n.type==='checkbox'?'Да':n.value]);}
+ for(const n of form.querySelectorAll('output'))rows.push(['',n.textContent]);
+ for(const n of form.querySelectorAll('p'))if(/^(Ранее записанный диурез|Из прежней записи):/.test(n.textContent))rows.push(['',n.textContent]);
+ printSheet('Осмотр — '+names[tab],[a.when?.replace('T',' '),p.card.name,p.card.room?'Палата '+p.card.room:'',p.card.operation,p.card.date].filter(Boolean).join(' · '),rows);
+}
+function renderNotes(){const box=el('section',view);el('h2',box,'Заметки');el('p',box,'Заметки сохраняются в браузере и синхронизируются через Firestore, когда включён обмен.');const n=el('textarea',box);n.rows=12;n.setAttribute('aria-label','Текст заметки');n.id='notes-editor';const msg=el('p',box);msg.setAttribute('role','status');try{n.value=localStorage.getItem(notesKey)||'';}catch{msg.textContent='Не удалось прочитать заметки.';}
+ n.oninput=()=>{try{localStorage.setItem(notesKey,n.value);msg.textContent='Сохранено в этом браузере.';}catch{msg.textContent='Не удалось сохранить заметку.';}};btn(box,'Печать / PDF',()=>printSheet('Заметки','',[['',n.value]]));}
+function render(){tabs.replaceChildren();view.replaceChildren();names.forEach((s,i)=>btn(tabs,s,()=>{notesOpen=false;tab=i;patient=visit=-1;render();}).setAttribute('aria-pressed',String(!notesOpen&&tab===i)));btn(tabs,'Заметки',()=>{notesOpen=true;render();}).setAttribute('aria-pressed',String(notesOpen));if(notesOpen){renderNotes();return;}const list=db[tab], selector=el('section',view);btn(selector,'+ Пациент: '+names[tab],()=>{list.push({card:{},form:{},visits:[]});patient=list.length-1;visit=-1;save();render();});el('h2',selector,'Пациенты — '+names[tab]);const row=el('div',selector);row.className='patients';const caption=(p,i)=>(p.card.name||'Карточка '+(i+1))+(p.card.room?' · палата '+p.card.room:'');const entries=list.map((p,i)=>({p,i}));if(tab===0)entries.sort((a,b)=>Number(!!b.p.card.dressingChecked)-Number(!!a.p.card.dressingChecked));const buttons=[];entries.forEach(({p,i})=>{const b=btn(row,caption(p,i),()=>{patient=i;visit=p.visits.length-1;render();view.querySelector('.patients [aria-pressed=true]')?.focus();});b.setAttribute('aria-pressed',String(i===patient));b.classList.toggle('checked-card',tab===0&&!!p.card.dressingChecked);buttons[i]=b;});if(!list.length)el('p',row,'В этой категории пока нет пациентов.');const p=list[patient];if(!p)return;
 const card=el('section',view);el('h2',card,'Карточка пациента');const name=field(card,p.card,'name','Учебное имя или код');const room=field(card,p.card,'room','Палата');for(const n of [name,room])n.addEventListener('input',()=>{buttons[patient].textContent=caption(p,patient);});field(card,p.card,'operation','Операция');field(card,p.card,'date','Дата операции','date');if(tab===0){const checked=field(card,p.card,'dressingChecked','Проверено','checkbox');card.classList.toggle('checked-card',checked.checked);checked.addEventListener('change',()=>{render();view.querySelector('.dressing-check')?.focus();});checked.className='dressing-check';}const remove=btn(card,'Удалить карточку',()=>{if(!confirm('Удалить «'+caption(p,patient)+'» из раздела «'+names[tab]+'» вместе со всеми её записями? Отменить удаление нельзя.'))return;list.splice(patient,1);patient=visit=-1;save();render();});remove.className='remove-card';
-const form=el('section',view);if(tab===2||tab===3){btn(form,'+ Осмотр',()=>{const n=new Date(), now=new Date(n.getTime()-n.getTimezoneOffset()*60000).toISOString().slice(0,16);p.visits.push({when:now,data:{}});visit=p.visits.length-1;save();render();});const v=el('select',form);v.setAttribute('aria-label','Выбор осмотра');el('option',v,'Выберите осмотр').value='-1';p.visits.forEach((a,i)=>el('option',v,(a.when||'Без даты').replace('T',' ')).value=i);v.value=visit;v.onchange=()=>{visit=Number(v.value);render();};const a=p.visits[visit];if(!a)return;field(form,a,'when','Дата и время','datetime-local').addEventListener('change',()=>render());btn(form,'Очистить осмотр',()=>{if(confirm('Очистить поля только этого осмотра?')){a.data={};save();render();}});(tab===2?duty:icu)(form,a.data);
+const form=el('section',view);if(tab===2||tab===3){btn(form,'+ Осмотр',()=>{const n=new Date(), now=new Date(n.getTime()-n.getTimezoneOffset()*60000).toISOString().slice(0,16);p.visits.push({when:now,data:{}});visit=p.visits.length-1;save();render();});const v=el('select',form);v.setAttribute('aria-label','Выбор осмотра');el('option',v,'Выберите осмотр').value='-1';p.visits.forEach((a,i)=>el('option',v,(a.when||'Без даты').replace('T',' ')).value=i);v.value=visit;v.onchange=()=>{visit=Number(v.value);render();};const a=p.visits[visit];if(!a)return;field(form,a,'when','Дата и время','datetime-local').addEventListener('change',()=>render());btn(form,'Очистить осмотр',()=>{if(confirm('Очистить поля только этого осмотра?')){a.data={};save();render();}});(tab===2?duty:icu)(form,a.data);btn(form,'Печать осмотра / PDF',()=>printVisit(form,p,a));
 }else{expanded(form,p.form);}}
 render();
 
@@ -71,28 +92,31 @@ else try{
  const base='https://www.gstatic.com/firebasejs/11.0.2/';
  const [{initializeApp},a]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js')]);
  const auth=a.getAuth(initializeApp(firebaseConfig));
- await a.setPersistence(auth,a.browserSessionPersistence);
+ try{await a.setPersistence(auth,a.browserLocalPersistence);}catch{await a.setPersistence(auth,a.browserSessionPersistence);}
  const enable=document.getElementById('sync-enable'), stop=document.getElementById('sync-stop'), syncStatus=document.getElementById('sync-status');
  let session=null;
+ const consentKey=uid=>key+':sync-enabled:'+uid;
+ function consent(uid,value){try{if(value===undefined)return localStorage.getItem(consentKey(uid))==='yes';if(value)localStorage.setItem(consentKey(uid),'yes');else localStorage.removeItem(consentKey(uid));}catch{return false;}}
  function halt(message='Автосинхронизация выключена.'){
   const old=session;session=null;if(old){clearInterval(old.timer);old.unsubscribe?.();}
   enable.disabled=!auth.currentUser;stop.disabled=true;syncStatus.textContent=message;
  }
- a.onAuthStateChanged(auth,user=>{if(session&&session.uid!==user?.uid)halt();enable.disabled=!user||!!session;});
- stop.onclick=()=>halt('Автосинхронизация остановлена. Уже начатая запись может завершиться.');
+ a.onAuthStateChanged(auth,user=>{if(session&&session.uid!==user?.uid)halt();enable.disabled=!user||!!session;if(user&&consent(user.uid)&&!session)startSync(true);});
+ stop.onclick=()=>{if(session)consent(session.uid,false);halt('Автосинхронизация остановлена. Уже начатая запись может завершиться.');};
  const countCards=data=>data.reduce((n,list)=>n+list.length,0);
  const encode=()=>JSON.stringify(db);
  const valid=data=>Array.isArray(data)&&data.length===names.length&&data.every(list=>Array.isArray(list)&&list.every(p=>p&&p.card&&p.form&&Array.isArray(p.visits)));
  function redrawAfterEdit(){if(!view.contains(document.activeElement)||!document.activeElement.matches('input,textarea,select'))return false;return true;}
- enable.onclick=async()=>{
+ enable.onclick=()=>startSync(false);
+ async function startSync(resume){
   const user=auth.currentUser;if(!user||session)return;
   if(!writable){syncStatus.textContent='Локальное хранилище недоступно.';return;}
-  if(!confirm('Включить обмен с Firestore для '+(user.email||'текущего аккаунта')+'? Используйте только вымышленные карточки.'))return;
+  if(!resume&&!confirm('Включить обмен с Firestore для '+(user.email||'текущего аккаунта')+'? Используйте только вымышленные карточки.'))return;
   const q={uid:user.uid,busy:false}, meta=key+':sync-meta';session=q;enable.disabled=true;stop.disabled=false;
   try{
    const state=JSON.parse(localStorage.getItem(meta)||'null');
    if(state&&state.uid!==q.uid){halt('Локальные карточки связаны с другим аккаунтом. Откройте отдельный профиль браузера.');return;}
-   q.base=state?.base??null;
+   q.base=state?.base??null;consent(q.uid,true);
    const f=await import(base+'firebase-firestore.js');if(session!==q)return;
    const ref=f.doc(f.getFirestore(auth.app),'users',q.uid,'sync','state');
    const remember=payload=>{localStorage.setItem(meta,JSON.stringify({uid:q.uid,base:payload}));q.base=payload;};
@@ -109,7 +133,7 @@ else try{
       if(redrawAfterEdit()){syncStatus.textContent='Облачное обновление будет загружено после выхода из поля.';return;}
       remember(remote);db=JSON.parse(remote);patient=visit=-1;save();render();syncStatus.textContent='Загружено из Firestore.';return;
      }
-     if(remote!==q.base){halt('Конфликт: облачная и локальная версии различаются. Автосинхронизация остановлена; ни одна версия не перезаписана.');return;}
+     if(remote!==q.base){consent(q.uid,false);halt('Конфликт: облачная и локальная версии различаются. Автосинхронизация остановлена; ни одна версия не перезаписана.');return;}
      if(remote===null&&countCards(db)===0){syncStatus.textContent='Автосинхронизация включена. Карточек пока нет.';return;}
      if(new TextEncoder().encode(local).length>800000){halt('Копия слишком большая для синхронизации одним документом.');return;}
      if(q.base===null)localStorage.setItem(meta,JSON.stringify({uid:q.uid,base:null}));
@@ -123,7 +147,40 @@ else try{
     }catch(e){if(session===q){if(e.code==='permission-denied')halt('Доступ запрещён: опубликуйте правило для users/{uid}/sync/state.');else if(e.message==='invalid-cloud')halt('Облачная копия не читается. Локальные данные сохранены.');else syncStatus.textContent='Обмен не завершён. Повторим автоматически.';}}
     finally{q.busy=false;}
    };
-   q.timer=setInterval(tick,5000);await tick();
+   const nr=f.doc(f.getFirestore(auth.app),'users',q.uid,'sync','notes');
+   const nk=notesKey+':sync-meta';let notesBusy=false;
+   const syncNotes=async()=>{
+    if(session!==q||notesBusy||auth.currentUser?.uid!==q.uid)return;
+    notesBusy=true;
+    try{
+     const m=JSON.parse(localStorage.getItem(nk)||'null');
+     if(m&&m.uid!==q.uid){halt('Заметки связаны с другим аккаунтом. Откройте отдельный профиль браузера.');return;}
+     const prior=m?.base??null;
+     const snapshot=await f.getDocFromServer(nr);if(session!==q)return;
+     const remote=snapshot.exists()?snapshot.data().payload:null;
+     if(remote!==null&&typeof remote!=='string'){halt('Облачная заметка не читается. Локальный текст сохранён.');return;}
+     const local=localStorage.getItem(notesKey)||'';
+     const remember=text=>localStorage.setItem(nk,JSON.stringify({uid:q.uid,base:text}));
+     if(remote===local){remember(local);return;}
+     if(remote!==null&&(local===prior||(prior===null&&!local))){
+      const editor=document.getElementById('notes-editor');if(editor&&document.activeElement===editor)return;
+      localStorage.setItem(notesKey,remote);remember(remote);if(editor)editor.value=remote;return;
+     }
+     if(remote!==prior){consent(q.uid,false);halt('Конфликт заметок: облачный и локальный текст различаются. Обмен остановлен; обе версии сохранены.');return;}
+     if(remote===null&&!local)return;
+     if(new TextEncoder().encode(local).length>800000){halt('Заметка слишком большая для Firestore. Локальный текст сохранён.');return;}
+     if(!m)remember(null);
+     await f.runTransaction(f.getFirestore(auth.app),async tx=>{
+      const current=await tx.get(nr);
+      if(session!==q||auth.currentUser?.uid!==q.uid||(current.exists()?current.data().payload:null)!==remote)throw Error('changed');
+      tx.set(nr,{payload:local,schemaVersion:1,updatedAt:f.serverTimestamp()});
+     });
+     if(session===q)remember(local);
+    }catch(e){if(session===q&&e.code==='permission-denied')halt('Доступ к заметкам запрещён: опубликуйте правило для users/{uid}/sync/notes.');}
+    finally{notesBusy=false;}
+   };
+   const exchange=async()=>{await syncNotes();await tick();};
+   q.timer=setInterval(exchange,5000);await exchange();
   }catch{if(session===q)halt('Не удалось запустить автосинхронизацию. Локальные карточки не изменены.');}
  };
  const backup=document.getElementById('firestore-save'), backupStatus=document.getElementById('firestore-save-status');
@@ -147,7 +204,7 @@ else try{
  };
 
  const provider=new a.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
- a.onAuthStateChanged(auth,user=>{enter.disabled=!!user;leave.disabled=!user;info.textContent=user?'Вы вошли как '+(user.email||'пользователь Google')+'. Автосинхронизация включается отдельной кнопкой.':'Вы не вошли. Карточки остаются в этом браузере.';});
+ a.onAuthStateChanged(auth,user=>{enter.disabled=!!user;leave.disabled=!user;info.textContent=user?'Вы вошли как '+(user.email||'пользователь Google')+'. Автосинхронизация запускается сама после первого разрешения.':'Вы не вошли. Карточки остаются в этом браузере.';});
  enter.onclick=async()=>{enter.disabled=true;try{await a.signInWithPopup(auth,provider);}catch(e){const messages={'auth/unauthorized-domain':'Добавьте домен сайта в Authorized domains в Firebase.','auth/operation-not-allowed':'Включите способ входа Google в Firebase.','auth/popup-blocked':'Разрешите всплывающие окна и повторите вход.','auth/popup-closed-by-user':'Окно входа закрыто.'};info.textContent=messages[e.code]||'Войти не удалось. Попробуйте ещё раз.';enter.disabled=false;}};
  leave.onclick=async()=>{try{await a.signOut(auth);}catch{info.textContent='Не удалось выйти. Попробуйте ещё раз.';}};
 }catch{info.textContent='Не удалось загрузить Firebase или применить настройки.';}
