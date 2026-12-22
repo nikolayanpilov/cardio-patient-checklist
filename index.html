@@ -53,7 +53,7 @@ const notesKey=key+':notes';
 function printPage(title, landscape=false, plain=false){
  const w=window.open('','_blank');if(!w){alert('Разрешите всплывающие окна для печати.');return null;}
  const d=w.document;d.documentElement.lang='ru';d.title=title;
- el('style',d.head,`@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm}body{margin:0;color:#171717;font:11pt/1.35 Arial,sans-serif;overflow-wrap:anywhere}main{padding:0}h1{font-size:18pt;margin:0 0 6pt;color:#18384c}h2{font-size:12pt;color:#18384c;border-bottom:1px solid #87939a;margin:13pt 0 5pt}h1,h2{break-after:avoid}p{margin:0 0 6pt;white-space:pre-wrap}.meta{border-bottom:1px solid #87939a;padding-bottom:6pt}.fields{column-count:2;column-gap:7mm}.short{break-inside:avoid}.long{column-span:all}.controls{margin:8px 0}.note{font-size:12pt;line-height:1.55}.hint{font-size:9pt}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:5pt 0;font-size:10pt}thead{display:table-header-group}th,td{border:1px solid #aeb8bf;padding:4pt;text-align:left;vertical-align:top;white-space:pre-wrap}th{color:#18384c}tr{break-inside:avoid}@media screen{body{padding:12px;max-width:${landscape?'1120':'780'}px;margin:auto}}@media print{.controls{display:none}}`);
+ el('style',d.head,`@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm}body{margin:0;color:#171717;font:11pt/1.35 Arial,sans-serif;overflow-wrap:anywhere}main{padding:0}h1{font-size:1.6em;margin:0 0 6pt;color:#18384c}h2{font-size:1.1em;color:#18384c;border-bottom:1px solid #87939a;margin:13pt 0 5pt}h1,h2{break-after:avoid}p{margin:0 0 6pt;white-space:pre-wrap}.meta{border-bottom:1px solid #87939a;padding-bottom:6pt}.fields{column-count:2;column-gap:7mm}.short{break-inside:avoid}.long{column-span:all}.controls{margin:8px 0}.icu .fields{column-count:2;column-gap:5mm}.icu h1{margin:0 0 3pt}.icu h2{margin:7pt 0 3pt}.icu p{margin:0 0 3pt}.icu .meta{padding-bottom:3pt}.icu th,.icu td{padding:2pt}.icu .hint{font-size:.8em}.note{font-size:12pt;line-height:1.55}.hint{font-size:9pt}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:5pt 0;font-size:.9em}thead{display:table-header-group}th,td{border:1px solid #aeb8bf;padding:4pt;text-align:left;vertical-align:top;white-space:pre-wrap}th{color:#18384c}tr{break-inside:avoid}@media screen{body{padding:12px;max-width:${landscape?'1120':'780'}px;margin:auto}}@media print{.controls{display:none}}`);
  const controls=el('div',d.body);controls.className='controls';btn(controls,'Печать / Сохранить как PDF',()=>w.print());
  el('p',controls,'В предпросмотре выберите A4 и отключите колонтитулы браузера.').className='hint';
  const sheet=el('main',d.body);if(!plain)el('h1',sheet,title);return sheet;
@@ -75,7 +75,7 @@ function printVisit(form,p,a){
    if(g.tagName==='DETAILS'||g.tagName==='SECTION'){const t=g.querySelector(':scope > summary, :scope > h3')?.textContent;if(t)path.unshift(t);}
   }
   const title=path.join(' / ')||'Особенности';
-  if(!sections.has(title)){const s=el('section',sheet);el('h2',s,title);const fields=el('div',s);if(tab===2)fields.className='fields';sections.set(title,fields);}
+  if(!sections.has(title)){const s=el('section',sheet);el('h2',s,title);const fields=el('div',s);fields.className=tab===2||tab===3?'fields':'';sections.set(title,fields);}
   return sections.get(title);
  }
  for(const item of form.querySelectorAll('label, output, p, .lab-table')){
@@ -94,6 +94,14 @@ function printVisit(form,p,a){
   }
  }
  if(!rows)el('p',sheet,'Нет заполненных полей.');
+ if(tab===3){
+  sheet.classList.add('icu');sheet.style.width='186mm';
+  const limit=2*273*96/25.4*0.9;let size=10;sheet.style.fontSize=size+'pt';
+  while(sheet.getBoundingClientRect().height>limit&&size>7){size-=0.25;sheet.style.fontSize=size+'pt';}
+  const fit=sheet.getBoundingClientRect().height<=limit;
+  const hint=sheet.ownerDocument.querySelector('.controls .hint');
+  if(hint)hint.textContent=fit?'Осмотр уменьшен до размера, при котором он помещается на 2 страницы A4. Проверьте предпросмотр: выберите A4, масштаб 100% и отключите колонтитулы.':'Осмотр не помещается на 2 страницы A4 при минимально читаемом размере шрифта. Сократите длинные записи или проверьте число страниц в предпросмотре.';
+ }
 }
 let dutyPrintDate='';
 function dutyHandoffRows(list,date){
