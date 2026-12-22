@@ -50,26 +50,84 @@ function expanded(parent,o){
 }
 let notesOpen=false;
 const notesKey=key+':notes';
-function printSheet(title,header,rows){
- const w=window.open('','_blank');if(!w){alert('Разрешите всплывающие окна для печати.');return;}
- const d=w.document;d.title=title;const add=(tag,parent,text)=>{const n=d.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;};
- add('style',d.head,`@page{size:A4 portrait;margin:10mm}body{margin:0;color:#111;font-family:Arial,sans-serif}.sheet{width:190mm;font-size:10pt;line-height:1.15;overflow-wrap:anywhere}h1{font-size:1.4em;margin:0 0 6px}p{margin:0 0 5px;white-space:pre-wrap}.rows{column-count:2;column-gap:5mm}.entry{break-inside:avoid;border-bottom:1px solid #ddd}.controls{margin:8px 0}@media print{.controls{display:none}}`);
- const controls=add('div',d.body);controls.className='controls';const b=add('button',controls,'Печать / Сохранить как PDF');const hint=add('p',controls);
- const sheet=add('article',d.body);sheet.className='sheet';add('h1',sheet,title);add('p',sheet,header);const body=add('div',sheet);body.className='rows';for(const [k,v] of rows){const line=add('p',body);line.className='entry';if(k)add('strong',line,k+': ');line.append(d.createTextNode(v));}
- let size=10;while(sheet.getBoundingClientRect().height>273*96/25.4&&size>8){size-=0.5;sheet.style.fontSize=size+'pt';}
- hint.textContent=sheet.getBoundingClientRect().height>273*96/25.4?'Запись не помещается на один лист при читаемом размере. Проверьте предпросмотр: текст не обрезается.':'Выберите A4, масштаб 100% и отключите колонтитулы. Проверьте число страниц в предпросмотре.';
- b.onclick=()=>w.print();
+function printPage(title, landscape=false, plain=false){
+ const w=window.open('','_blank');if(!w){alert('Разрешите всплывающие окна для печати.');return null;}
+ const d=w.document;d.documentElement.lang='ru';d.title=title;
+ el('style',d.head,`@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm}body{margin:0;color:#171717;font:11pt/1.35 Arial,sans-serif;overflow-wrap:anywhere}main{padding:0}h1{font-size:18pt;margin:0 0 6pt;color:#18384c}h2{font-size:12pt;color:#18384c;border-bottom:1px solid #87939a;margin:13pt 0 5pt}h1,h2{break-after:avoid}p{margin:0 0 6pt;white-space:pre-wrap}.meta{border-bottom:1px solid #87939a;padding-bottom:6pt}.fields{column-count:2;column-gap:7mm}.short{break-inside:avoid}.long{column-span:all}.controls{margin:8px 0}.note{font-size:12pt;line-height:1.55}.hint{font-size:9pt}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:5pt 0;font-size:10pt}thead{display:table-header-group}th,td{border:1px solid #aeb8bf;padding:4pt;text-align:left;vertical-align:top;white-space:pre-wrap}th{color:#18384c}tr{break-inside:avoid}@media screen{body{padding:12px;max-width:${landscape?'1120':'780'}px;margin:auto}}@media print{.controls{display:none}}`);
+ const controls=el('div',d.body);controls.className='controls';btn(controls,'Печать / Сохранить как PDF',()=>w.print());
+ el('p',controls,'В предпросмотре выберите A4 и отключите колонтитулы браузера.').className='hint';
+ const sheet=el('main',d.body);if(!plain)el('h1',sheet,title);return sheet;
 }
+function printTable(parent, headers, rows, widths=[]){
+ const t=el('table',parent), head=el('tr',el('thead',t)), body=el('tbody',t);
+ headers.forEach((s,i)=>{const h=el('th',head,s);h.scope='col';if(widths[i])h.style.width=widths[i]+'%';});
+ for(const row of rows){const tr=el('tr',body);row.forEach((x,i)=>{const c=el(i===0?'th':'td',tr,String(x??'—'));if(!i)c.scope='row';});}
+}
+function printNotes(text){const sheet=printPage('Заметки',false,true);if(sheet)el('p',sheet,text).className='note';}
 function printVisit(form,p,a){
- const rows=[];for(const label of form.querySelectorAll('label')){const n=label.querySelector('input,textarea,select');if(!n||!n.value||n.type==='datetime-local'||n.type==='checkbox'&&!n.checked)continue;const names=[];for(let g=label.closest('details');g&&form.contains(g);g=g.parentElement.closest('details')){const t=g.querySelector(':scope > summary')?.textContent;if(t)names.unshift(t);}
- const fieldName=n.getAttribute('aria-label')||label.querySelector('span')?.textContent||'';rows.push([[...names,fieldName].filter(Boolean).join(' / '),n.type==='checkbox'?'Да':n.value]);}
- for(const n of form.querySelectorAll('output'))rows.push(['',n.textContent]);
- for(const n of form.querySelectorAll('p'))if(/^(Ранее записанный диурез|Из прежней записи):/.test(n.textContent))rows.push(['',n.textContent]);
- printSheet('Осмотр — '+names[tab],[a.when?.replace('T',' '),p.card.name,p.card.room?'Палата '+p.card.room:'',p.card.operation,p.card.date].filter(Boolean).join(' · '),rows);
+ const sheet=printPage(tab===2?'Осмотр — Дежурство':'Осмотр — ОРИТ');if(!sheet)return;
+ el('p',sheet,[a.when?.replace('T',' '),p.card.name,p.card.room?'Палата '+p.card.room:'',p.card.operation,p.card.date].filter(Boolean).join(' · ')).className='meta';
+ el('p',sheet,'Учебный прототип. Только вымышленные данные.').className='hint';
+ const sections=new Map();let rows=0;
+ function block(node){
+  const path=[];
+  for(let g=node.parentElement;g&&g!==form;g=g.parentElement){
+   if(g.tagName==='DETAILS'||g.tagName==='SECTION'){const t=g.querySelector(':scope > summary, :scope > h3')?.textContent;if(t)path.unshift(t);}
+  }
+  const title=path.join(' / ')||'Особенности';
+  if(!sections.has(title)){const s=el('section',sheet);el('h2',s,title);const fields=el('div',s);if(tab===2)fields.className='fields';sections.set(title,fields);}
+  return sections.get(title);
+ }
+ for(const item of form.querySelectorAll('label, output, p, .lab-table')){
+  if(item.tagName==='LABEL'){
+   if(item.closest('.lab-table'))continue;
+   const n=item.querySelector('input,textarea,select');if(!n||!n.value||n.type==='datetime-local'||n.type==='checkbox'&&!n.checked)continue;
+   const text=n.type==='checkbox'?'Да':n.value;
+   const line=el('p',block(item));line.className=n.tagName==='TEXTAREA'||text.length>90||text.includes('\n')?'long':'short';
+   const label=n.getAttribute('aria-label')||item.querySelector('span')?.textContent;
+   if(label&&label!=='Особенности')el('strong',line,label+': ');line.append(text);rows++;
+  }else if(item.matches('.lab-table')){
+   const data=[...item.querySelectorAll('tbody tr')].map(tr=>[tr.querySelector('th').textContent,...[...tr.querySelectorAll('input')].map(n=>n.value||'—')]).filter(r=>r[1]!=='—'||r[2]!=='—');
+   if(data.length){printTable(block(item),['Показатель','Вечер','Утро'],data,[46,26,26]);rows++;}
+  }else if(item.tagName==='OUTPUT'||/^(Ранее записанный диурез|Из прежней записи):/.test(item.textContent)){
+   el('p',block(item),item.textContent).className='long';rows++;
+  }
+ }
+ if(!rows)el('p',sheet,'Нет заполненных полей.');
+}
+let dutyPrintDate='';
+function dutyHandoffRows(list,date){
+ const present=v=>v!=null&&String(v).trim()!=='';
+ const volume=v=>present(v)&&Number.isInteger(Number(v))&&Number(v)>=0;
+ const signed=n=>(n>0?'+':'')+n;
+ return list.map((p,i)=>({p,i})).sort((a,b)=>{const x=String(a.p.card.room??'').trim(),y=String(b.p.card.room??'').trim();return Number(!x)-Number(!y)||x.localeCompare(y,'ru',{numeric:true});}).map(({p,i})=>{
+  const name=[p.card.name||'Карточка '+(i+1),present(p.card.room)?'Палата '+p.card.room:''].filter(Boolean).join('\n');
+  const a=p.visits.reduce((last,v)=>typeof v?.when==='string'&&v.when.slice(0,10)===date&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(v.when)&&(!last||v.when>=last.when)?v:last,null);
+  if(!a)return [name,'Нет осмотра за выбранную дату','—','—','—','—'];
+  const o=a.data??{}, vals=['rr','sat','temp','sbp','hr'].map(k=>o[k]);
+  const ok=vals.every((v,i)=>{const n=Number(v);return present(v)&&Number.isFinite(n)&&(i===2?n>=0.1&&Math.abs(n*10-Math.round(n*10))<1e-8:Number.isInteger(n)&&n>=1&&(i!==1||n<=100));})&&['Да','Нет'].includes(o.oxy)&&['Да','Нет'].includes(o.con);
+  const score=ok?news(...vals.map(Number),o.oxy==='Да',o.con==='Да').sum:'не рассчитан';
+  const vitals=['NEWS: '+score,...[['ЧДД',o.rr,''],['SpO₂',o.sat,'%'],['T',o.temp,' °C'],['САД',o.sbp,''],['ЧСС',o.hr,''],['Доп. кислород',o.oxy,''],['Изм. сознания',o.con,'']].filter(([,v])=>present(v)).map(([k,v,u])=>k+': '+v+u)].join('\n');
+  const fluid=[volume(o.fluidIn)?'Выпито: '+o.fluidIn+' мл':'',volume(o.fluidOut)?'Выделено: '+o.fluidOut+' мл':'',volume(o.fluidIn)&&volume(o.fluidOut)?'Баланс: '+signed(Number(o.fluidIn)-Number(o.fluidOut))+' мл':'',present(o['Диурез'])?'Ранее записано: '+o['Диурез']:''].filter(Boolean).join('\n');
+  return [name,a.when.slice(11,16),vitals,fluid||'—',o['Дренажи']||'—',o['Особенности']||'—'];
+ });
+}
+function addDutyPrint(selector){
+ const now=new Date(), today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+ const l=el('label',selector);el('span',l,'Дата сводки');const date=el('input',l);date.type='date';date.required=true;date.value=dutyPrintDate||today;date.onchange=()=>{dutyPrintDate=date.value;};
+ btn(selector,'Печать сводки за день',()=>{
+  if(!date.reportValidity())return;
+  const day=date.value, sheet=printPage('Дежурство — сводка за '+day.split('-').reverse().join('.'),true);if(!sheet)return;
+  el('p',sheet,'Последний осмотр за выбранный день по каждой карточке раздела «Дежурство». Баланс показан за период, внесённый в этот осмотр, а не как сумма за сутки.');
+  el('p',sheet,'Учебный прототип. Только вымышленные данные.').className='hint';
+  const rows=dutyHandoffRows(db[2],day);
+  if(rows.length)printTable(sheet,['Пациент / палата','Осмотр','NEWS и показатели','Диурез / баланс','Дренажи','Особенности'],rows,[15,10,20,16,14,21]);
+  else el('p',sheet,'В разделе «Дежурство» нет карточек.');
+ });
 }
 function renderNotes(){const box=el('section',view);el('h2',box,'Заметки');el('p',box,'Заметки сохраняются в браузере и синхронизируются через Firestore, когда включён обмен.');const n=el('textarea',box);n.rows=12;n.setAttribute('aria-label','Текст заметки');n.id='notes-editor';const msg=el('p',box);msg.setAttribute('role','status');try{n.value=localStorage.getItem(notesKey)||'';}catch{msg.textContent='Не удалось прочитать заметки.';}
- n.oninput=()=>{try{localStorage.setItem(notesKey,n.value);msg.textContent='Сохранено в этом браузере.';}catch{msg.textContent='Не удалось сохранить заметку.';}};btn(box,'Печать / PDF',()=>printSheet('Заметки','',[['',n.value]]));}
-function render(){tabs.replaceChildren();view.replaceChildren();names.forEach((s,i)=>btn(tabs,s,()=>{notesOpen=false;tab=i;patient=visit=-1;render();}).setAttribute('aria-pressed',String(!notesOpen&&tab===i)));btn(tabs,'Заметки',()=>{notesOpen=true;render();}).setAttribute('aria-pressed',String(notesOpen));if(notesOpen){renderNotes();return;}const list=db[tab], selector=el('section',view);btn(selector,'+ Пациент: '+names[tab],()=>{list.push({card:{},form:{},visits:[]});patient=list.length-1;visit=-1;save();render();});el('h2',selector,'Пациенты — '+names[tab]);const row=el('div',selector);row.className='patients';const caption=(p,i)=>(p.card.name||'Карточка '+(i+1))+(p.card.room?' · палата '+p.card.room:'');const entries=list.map((p,i)=>({p,i}));if(tab===0)entries.sort((a,b)=>Number(!!b.p.card.dressingChecked)-Number(!!a.p.card.dressingChecked));const buttons=[];entries.forEach(({p,i})=>{const b=btn(row,caption(p,i),()=>{patient=i;visit=p.visits.length-1;render();view.querySelector('.patients [aria-pressed=true]')?.focus();});b.setAttribute('aria-pressed',String(i===patient));b.classList.toggle('checked-card',tab===0&&!!p.card.dressingChecked);buttons[i]=b;});if(!list.length)el('p',row,'В этой категории пока нет пациентов.');const p=list[patient];if(!p)return;
+ n.oninput=()=>{try{localStorage.setItem(notesKey,n.value);msg.textContent='Сохранено в этом браузере.';}catch{msg.textContent='Не удалось сохранить заметку.';}};btn(box,'Печать / PDF',()=>printNotes(n.value));}
+function render(){tabs.replaceChildren();view.replaceChildren();names.forEach((s,i)=>btn(tabs,s,()=>{notesOpen=false;tab=i;patient=visit=-1;render();}).setAttribute('aria-pressed',String(!notesOpen&&tab===i)));btn(tabs,'Заметки',()=>{notesOpen=true;render();}).setAttribute('aria-pressed',String(notesOpen));if(notesOpen){renderNotes();return;}const list=db[tab], selector=el('section',view);btn(selector,'+ Пациент: '+names[tab],()=>{list.push({card:{},form:{},visits:[]});patient=list.length-1;visit=-1;save();render();});el('h2',selector,'Пациенты — '+names[tab]);if(tab===2)addDutyPrint(selector);const row=el('div',selector);row.className='patients';const caption=(p,i)=>(p.card.name||'Карточка '+(i+1))+(p.card.room?' · палата '+p.card.room:'');const entries=list.map((p,i)=>({p,i}));if(tab===0)entries.sort((a,b)=>Number(!!b.p.card.dressingChecked)-Number(!!a.p.card.dressingChecked));const buttons=[];entries.forEach(({p,i})=>{const b=btn(row,caption(p,i),()=>{patient=i;visit=p.visits.length-1;render();view.querySelector('.patients [aria-pressed=true]')?.focus();});b.setAttribute('aria-pressed',String(i===patient));b.classList.toggle('checked-card',tab===0&&!!p.card.dressingChecked);buttons[i]=b;});if(!list.length)el('p',row,'В этой категории пока нет пациентов.');const p=list[patient];if(!p)return;
 const card=el('section',view);el('h2',card,'Карточка пациента');const name=field(card,p.card,'name','Учебное имя или код');const room=field(card,p.card,'room','Палата');for(const n of [name,room])n.addEventListener('input',()=>{buttons[patient].textContent=caption(p,patient);});field(card,p.card,'operation','Операция');field(card,p.card,'date','Дата операции','date');if(tab===0){const checked=field(card,p.card,'dressingChecked','Проверено','checkbox');card.classList.toggle('checked-card',checked.checked);checked.addEventListener('change',()=>{render();view.querySelector('.dressing-check')?.focus();});checked.className='dressing-check';}const remove=btn(card,'Удалить карточку',()=>{if(!confirm('Удалить «'+caption(p,patient)+'» из раздела «'+names[tab]+'» вместе со всеми её записями? Отменить удаление нельзя.'))return;list.splice(patient,1);patient=visit=-1;save();render();});remove.className='remove-card';
 const form=el('section',view);if(tab===2||tab===3){btn(form,'+ Осмотр',()=>{const n=new Date(), now=new Date(n.getTime()-n.getTimezoneOffset()*60000).toISOString().slice(0,16);p.visits.push({when:now,data:{}});visit=p.visits.length-1;save();render();});const v=el('select',form);v.setAttribute('aria-label','Выбор осмотра');el('option',v,'Выберите осмотр').value='-1';p.visits.forEach((a,i)=>el('option',v,(a.when||'Без даты').replace('T',' ')).value=i);v.value=visit;v.onchange=()=>{visit=Number(v.value);render();};const a=p.visits[visit];if(!a)return;field(form,a,'when','Дата и время','datetime-local').addEventListener('change',()=>render());btn(form,'Очистить осмотр',()=>{if(confirm('Очистить поля только этого осмотра?')){a.data={};save();render();}});(tab===2?duty:icu)(form,a.data);btn(form,'Печать осмотра / PDF',()=>printVisit(form,p,a));
 }else{expanded(form,p.form);}}
