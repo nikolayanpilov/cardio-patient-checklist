@@ -124,7 +124,8 @@ function dutyHandoffRows(list,date){
  const volume=v=>present(v)&&Number.isInteger(Number(v))&&Number(v)>=0;
  const signed=n=>(n>0?'+':'')+n;
  return list.map((p,i)=>({p,i})).sort((a,b)=>{const x=String(a.p.card.room??'').trim(),y=String(b.p.card.room??'').trim();return Number(!x)-Number(!y)||x.localeCompare(y,'ru',{numeric:true});}).map(({p,i})=>{
-  const name=[p.card.name||'Карточка '+(i+1),present(p.card.room)?'Палата '+p.card.room:''].filter(Boolean).join('\n');
+  const opDate=/^\d{4}-\d{2}-\d{2}$/.test(p.card.date??'')?p.card.date.split('-').reverse().join('.'):p.card.date;
+  const name=[p.card.name||'Карточка '+(i+1),present(p.card.room)?'Палата '+p.card.room:'',present(p.card.operation)?'Операция: '+p.card.operation:'',present(opDate)?'Дата операции: '+opDate:''].filter(Boolean).join('\n');
   const a=p.visits.reduce((last,v)=>typeof v?.when==='string'&&v.when.slice(0,10)===date&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(v.when)&&(!last||v.when>=last.when)?v:last,null);
   if(!a)return [name,'Нет осмотра за выбранную дату','—','—','—','—','—','—','—'];
   const o=a.data??{}, vals=['rr','sat','temp','sbp','hr'].map(k=>o[k]);
