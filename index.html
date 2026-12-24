@@ -58,8 +58,30 @@ function icu(parent,o){
  g=el('section',parent);el('h3',g,'Инструментально');if(o['Инструментально'])field(g,o,'Инструментально','Прежняя общая запись','memo');const tests=o.instrumental??={};for(const k of ['УЗИ ПП и перикарда','УЗИ живота и ЗБП','RgОГК','ЭКГ','ЭхоКГ','ФБС','МСКТ'])field(g,tests,k,k,'memo');
  g=group(parent,'Терапия и заключение');for(const k of ['Проводимая терапия','Заключение','Особенности'])memo(g,o,k);
 }
+function drugSlots(d){const t=Math.trunc(Number(d.times)),filled=(Array.isArray(d.at)?d.at:[]).filter(x=>String(x??'').trim()).length;return Math.min(6,t>0?t:Math.max(1,filled));}
+function parseDrugs(text){
+ const routes=[[/в\/в\s*кап(?:ельно|\.|ельн\p{L}*)?/iu,'в/в капельно'],[/в\/в(?![\p{L}\/])/iu,'в/в'],[/в\/м(?![\p{L}\/])/iu,'в/м'],[/п\/к(?![\p{L}\/])/iu,'п/к'],[/п\/о(?![\p{L}\/])|(?<![\p{L}])внутрь(?![\p{L}])|(?<![\p{L}])перорально(?![\p{L}])/iu,'п/о'],[/сублингв\p{L}*\.?|под язык/iu,'сублингвально'],[/ингаляц\p{L}*/iu,'ингаляционно'],[/(?<![\p{L}])местно(?![\p{L}])/iu,'местно'],[/через зонд|в зонд|(?<![\p{L}])зонд(?![\p{L}])/iu,'через зонд']];
+ const doseRe=/(?<![\p{L}\d])\d+(?:[.,]\d+)?\s*(?:мг|мкг|г|мл|ме|ед|%|таб\p{L}*\.?|капс\p{L}*\.?|амп\p{L}*\.?)(?![\p{L}])/iu;
+ const timeRe=/(?<![\p{L}\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])|(?<![\p{L}])(?:утром|утро|днём|днем|день|вечером|вечер|ночью|ночь)(?![\p{L}])/giu;
+ return String(text??'').split(/[;\n]+/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).map(raw=>{
+  let r=raw,times='',route='';
+  const f=r.match(/(\d+)\s*(?:р\/д|р\/сут|раза?|раз|р\.?)(?![\p{L}])(?:\s*(?:в\s+(?:сутки|день)|\/сут))?/iu);
+  if(f){times=Number(f[1]);r=r.replace(f[0],' ');}
+  r=r.replace(new RegExp('('+timeRe.source+')\\s+и\\s+(?='+timeRe.source+')','giu'),'$1 ');
+  const at=[...r.matchAll(timeRe)].map(m=>/^\d/.test(m[0])?m[0].replace(/^(\d):/,'0$1:'):m[0].toLowerCase());
+  r=r.replace(timeRe,' ').replace(/(?<![\p{L}\/])в\s+(?=,|;|$)/giu,' ');
+  for(const [re,name] of routes){const m=r.match(re);if(m){route=name;r=r.replace(m[0],' ');break;}}
+  r=r.replace(/\s+/g,' ').replace(/(?:^|\s)[,.\-—]+(?=\s|$)/g,' ').replace(/^[\s,.\-—]+|[\s,.\-—]+$/g,'').replace(/\s+,/g,',');
+  let name=r,dose='';const m=r.match(doseRe);
+  if(m){name=r.slice(0,m.index).trim();dose=r.slice(m.index).trim();}
+  else{const k=r.search(/(?<=\s)\d/);if(k>0){name=r.slice(0,k).trim();dose=r.slice(k).trim();}}
+  name=name.replace(/[\s,.\-—]+$/,'');
+  if(!times&&at.length)times=at.length;else if(times&&at.length>times)times=Math.min(6,at.length);
+  return {name,dose,route,times:times===''?'':String(Math.min(6,times)),at:at.slice(0,6)};
+ }).filter(d=>d.name||d.dose);
+}
 const routes=['в/в','в/в капельно','в/м','п/к','п/о','сублингвально','ингаляционно','местно','через зонд'];
-function orderLine(d){const x=v=>String(v??'').trim(), t=x(d.times);const cnt=Math.min(6,Math.max(1,Math.trunc(Number(d.times))||1)), at=(Array.isArray(d.at)?d.at.slice(0,cnt):[]).map(x).filter(Boolean).sort().join(', ');const line=[[x(d.name),x(d.dose)].filter(Boolean).join(' '),x(d.route),t?t+' р/д':''].filter(Boolean).join(', ');return line&&at?line+' ('+at+')':line||(at?'('+at+')':'');}
+function orderLine(d){const x=v=>String(v??'').trim(), t=x(d.times);let at=(Array.isArray(d.at)?d.at:[]).slice(0,drugSlots(d)).map(x).filter(Boolean);if(at.every(v=>/^\d\d:\d\d$/.test(v)))at=at.sort();const line=[[x(d.name),x(d.dose)].filter(Boolean).join(' '),x(d.route),t?t+' р/д':''].filter(Boolean).join(', ');return line&&at.length?line+' ('+at.join(', ')+')':line||(at.length?'('+at.join(', ')+')':'');}
 const injectionRoutes=['в/в','в/в капельно','в/м','п/к'];
 function printOrders(p){
  const sheet=printPage('Лист назначений',true,true);if(!sheet)return;const d=sheet.ownerDocument;
@@ -87,8 +109,13 @@ function printOrders(p){
 function expanded(parent,o,p){
  if(tab===0){const g=group(parent,'Чек-лист перевязки');for(const k of ['Дренажи','Швы','Электроды','ЦВК']){const d=group(g,k);field(d,o,k+'status','Статус','select',['На месте','Снято / удалено','Нет / не применимо']);field(d,o,k+'date','Дата снятия / удаления','date');field(d,o,k+'note','Заметка','memo');}memo(group(parent,'Осложнения'),o,'Заметки об осложнениях');}
  if(tab===1){const g=group(parent,'Курация');pick(g,o,'Больничный лист','Нужен|Не нужен');for(const k of ['Дата следующего больничного листа','Дата выписки'])field(g,o,k,k,'date');for(const k of ['Ds','Аллергии','Осложнения'])memo(g,o,k);field(g,o,'Диагностика и лечение','Диагностика','memo');
-  const dg=group(parent,'Препараты'), ds=o.drugs??=[];btn(dg,'+ Добавить препарат',()=>{ds.push({});save();render();});
-  ds.forEach((d,i)=>{const z=group(dg,'Препарат '+(i+1)+(d.name?' — '+d.name:''));field(z,d,'name','Название препарата');field(z,d,'dose','Дозировка');field(z,d,'route','Способ введения','select',routes);const n=field(z,d,'times','Количество раз в сутки','number');n.min='1';n.max='6';n.step='1';n.addEventListener('change',()=>{render();});const cnt=Math.min(6,Math.max(1,Math.trunc(Number(d.times))||1));d.at=Array.isArray(d.at)?d.at:[];for(let j=0;j<cnt;j++)field(z,d.at,j,'Время введения'+(cnt>1?' '+(j+1):''),'time');btn(z,'Удалить препарат',()=>{if(confirm('Удалить этот препарат из списка?')){ds.splice(i,1);save();render();}});});
+  const dg=group(parent,'Препараты'), ds=o.drugs??=[];
+  const dl=el('datalist',dg);dl.id='drug-times';for(const v of ['утро','день','вечер','ночь','06:00','08:00','10:00','12:00','14:00','16:00','18:00','20:00','22:00'])el('option',dl).value=v;
+  const ql=el('label',dg);el('span',ql,'Быстрый ввод: все препараты в одну строку через «;»');const qi=el('input',ql);qi.placeholder='Цефазолин 1 г в/в 2 р/д утро, вечер; Омепразол 20 мг п/о 1 р/д';
+  const addQuick=()=>{const found=parseDrugs(qi.value);if(!found.length){qi.setCustomValidity('Не удалось распознать препараты');qi.reportValidity();qi.setCustomValidity('');return;}ds.push(...found);save();render();};
+  qi.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addQuick();}});btn(dg,'Разобрать строку и добавить',addQuick);
+  btn(dg,'+ Добавить препарат',()=>{ds.push({});save();render();});
+  ds.forEach((d,i)=>{const z=group(dg,'Препарат '+(i+1)+(d.name?' — '+d.name:''));field(z,d,'name','Название препарата');field(z,d,'dose','Дозировка');field(z,d,'route','Способ введения','select',routes);const n=field(z,d,'times','Количество раз в сутки','number');n.min='1';n.max='6';n.step='1';n.addEventListener('change',()=>{render();});const cnt=drugSlots(d);d.at=Array.isArray(d.at)?d.at:[];for(let j=0;j<cnt;j++){const tn=field(z,d.at,j,'Время введения'+(cnt>1?' '+(j+1):''));tn.setAttribute('list','drug-times');tn.placeholder='08:00 / утро / день / вечер';}btn(z,'Удалить препарат',()=>{if(confirm('Удалить этот препарат из списка?')){ds.splice(i,1);save();render();}});});
   btn(dg,'Печать листа назначений / PDF',()=>printOrders(p));}
  if(tab===4){const g=group(parent,'Анамнез и осмотр');fields(g,o,['Рост, см','Вес, кг']);pick(g,o,'Больничный лист','Нужен|Не нужен');for(const k of ['Жалобы','Вредные привычки','Принимаемые препараты','Хронические заболевания','Перенесённые операции','Аллергии','Наследственность','Анамнез болезни'])memo(g,o,k);const z=group(parent,'Исследования');const wrap=el('div',z);wrap.className='table-scroll';const table=el('table',wrap);const head=el('tr',el('thead',table));for(const title of ['Исследование','Проверено','Дата результата','Примечание'])el('th',head,title).scope='col';const body=el('tbody',table);for(const k of ['ОАК, ОАМ, БХ, коагулограмма','Инфекции, группа крови','ЭхоКГ','ЭГДС','ФВД','ЭКГ, Холтер','МСКТ ОГК','УЗДГ БЦА','УЗДГ артерий н/к','УЗДГ вен н/к','УЗИ ОБП + почки + ЩЖ','МСКТ аорты, КАГ','Заключения специалистов','Заключение стоматолога']){const d=o.exams??={}, x=d[k]??={}, r=el('tr',body);el('th',r,k).scope='row';for(const [key,title,type] of [['done','Проверено','checkbox'],['date','Дата результата','date'],['note','Примечание','memo']]){const n=field(el('td',r),x,key,title,type);n.setAttribute('aria-label',k+' — '+title);}}}
 }
