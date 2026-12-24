@@ -60,20 +60,29 @@ function icu(parent,o){
 }
 const routes=['в/в','в/в капельно','в/м','п/к','п/о','сублингвально','ингаляционно','местно','через зонд'];
 function orderLine(d){const x=v=>String(v??'').trim(), t=x(d.times);const cnt=Math.min(6,Math.max(1,Math.trunc(Number(d.times))||1)), at=(Array.isArray(d.at)?d.at.slice(0,cnt):[]).map(x).filter(Boolean).sort().join(', ');const line=[[x(d.name),x(d.dose)].filter(Boolean).join(' '),x(d.route),t?t+' р/д':''].filter(Boolean).join(', ');return line&&at?line+' ('+at+')':line||(at?'('+at+')':'');}
+const injectionRoutes=['в/в','в/в капельно','в/м','п/к'];
 function printOrders(p){
  const sheet=printPage('Лист назначений',true,true);if(!sheet)return;const d=sheet.ownerDocument;
- el('style',d.head,'.orders{margin:0}.orders th,.orders td{height:19pt;padding:2pt 3pt;font-size:9pt}.orders .n{text-align:center}.orders thead th{font-size:8pt}.orders th.dt{font-size:6.5pt;padding:2pt 0;text-align:center}.orders .drug{font-size:9pt;line-height:1.15}.hdr td{border:0;border-bottom:1px solid #444;padding:3pt 2pt;height:auto;font-size:10pt}.sign{width:100%;margin-top:6pt;break-inside:avoid}.sign th{width:16%;text-align:left}.line{border-bottom:1px solid #444;min-height:16pt;margin:4pt 0;white-space:pre-wrap}');
- const hdr=el('table',sheet);hdr.className='hdr';const hr=el('tr',el('tbody',hdr));
- for(const [k,v,w] of [['ФИО',p.card.name,'28%'],['Палата',p.card.room,'9%'],['№ и/б',p.card.ib,'14%'],['Лечащий врач','Курасов Н.О.','27%'],['Канал','','22%']]){const c=el('td',hr);c.style.width=w;el('strong',c,k+': ');c.append(d.createTextNode(String(v??'')));}
- for(const [k,v] of [['Ds',p.form.Ds],['Аллергия',p.form['Аллергии']]]){const l=el('div',sheet);l.className='line';el('strong',l,k+': ');l.append(d.createTextNode(String(v??'')));}
- const drugLines=(p.form.drugs??[]).map(orderLine).filter(Boolean), lines=[...drugLines,...Array(Math.max(0,12-drugLines.length)).fill(''),'Контроль АД, ЧСС, SpO2, диурез','ОАК, Б/х, КГ, КЩС, Тропонин I, ЭКГ Cito!'], total=lines.length;
- const t=el('table',sheet);t.className='orders';const cg=el('colgroup',t);for(const w of [5.5,25.5,...Array(16).fill(3.6),11.4])el('col',cg).style.width=w+'%';
- const th=el('thead',t), h1=el('tr',th), h2=el('tr',th);
- for(const [title,rs] of [['№ п/п',2],['Назначения',2]]){const c=el('th',h1,title);c.rowSpan=rs;c.scope='col';}
- const dh=el('th',h1,'Дата');dh.colSpan=16;dh.scope='colgroup';dh.style.textAlign='center';const ih=el('th',h1,'Исследования');ih.rowSpan=2;ih.scope='col';
- const today=new Date();for(let i=0;i<16;i++){const day=new Date(today.getFullYear(),today.getMonth(),today.getDate()+i);const c=el('th',h2,String(day.getDate()).padStart(2,'0')+'/'+String(day.getMonth()+1).padStart(2,'0'));c.scope='col';c.className='dt';}
- const b=el('tbody',t);for(let i=0;i<total;i++){const r=el('tr',b);el('td',r,String(i+1)).className='n';el('td',r,lines[i]||'').className='drug';for(let j=0;j<16;j++)el('td',r,'');el('td',r,'');}
- const sg=el('table',sheet);sg.className='sign';const sb=el('tbody',sg);for(const k of ['Подпись врача','Подпись м/с']){const r=el('tr',sb);el('th',r,k).scope='row';el('td',r,'');}
+ el('style',d.head,'.orders{margin:0}.orders th,.orders td{height:19pt;padding:2pt 3pt;font-size:9pt}.orders .n{text-align:center}.orders thead th{font-size:8pt}.orders th.dt{font-size:6.5pt;padding:2pt 0;text-align:center}.orders .drug{font-size:9pt;line-height:1.15}.hdr td{border:0;border-bottom:1px solid #444;padding:3pt 2pt;height:auto;font-size:10pt}.sign{width:100%;margin-top:6pt;break-inside:avoid}.sign th{width:16%;text-align:left}.line{border-bottom:1px solid #444;min-height:16pt;margin:4pt 0;white-space:pre-wrap}.order-page{break-after:page}.order-page:last-child{break-after:auto}.kind{font-size:9pt;margin:0 0 3pt;color:#444}');
+ const order=['п/о','сублингвально','ингаляционно','местно','через зонд','','в/в','в/в капельно','в/м','п/к'];
+ const rank=x=>{const k=order.indexOf(String(x.route??'').trim());return k<0?order.indexOf(''):k;};
+ const items=(p.form.drugs??[]).map((x,i)=>({line:orderLine(x),i,rank:rank(x),inj:injectionRoutes.includes(String(x.route??'').trim())})).filter(x=>x.line).sort((a,b)=>a.rank-b.rank||a.i-b.i);
+ const today=new Date();
+ for(const [kind,list] of [['Таблетированные и прочие препараты',items.filter(x=>!x.inj)],['Инъекционные препараты',items.filter(x=>x.inj)]]){
+  const page=el('section',sheet);page.className='order-page';
+  el('p',page,kind).className='kind';
+  const hdr=el('table',page);hdr.className='hdr';const hr=el('tr',el('tbody',hdr));
+  for(const [k,v,w] of [['ФИО',p.card.name,'28%'],['Палата',p.card.room,'9%'],['№ и/б',p.card.ib,'14%'],['Лечащий врач','Курасов Н.О.','27%'],['Канал','','22%']]){const c=el('td',hr);c.style.width=w;el('strong',c,k+': ');c.append(d.createTextNode(String(v??'')));}
+  for(const [k,v] of [['Ds',p.form.Ds],['Аллергия',p.form['Аллергии']]]){const l=el('div',page);l.className='line';el('strong',l,k+': ');l.append(d.createTextNode(String(v??'')));}
+  const lines=[...list.map(x=>x.line),...Array(Math.max(0,12-list.length)).fill(''),'Контроль АД, ЧСС, SpO2, диурез','ОАК, Б/х, КГ, КЩС, Тропонин I, ЭКГ Cito!'];
+  const t=el('table',page);t.className='orders';const cg=el('colgroup',t);for(const w of [5.5,25.5,...Array(16).fill(3.6),11.4])el('col',cg).style.width=w+'%';
+  const th=el('thead',t), h1=el('tr',th), h2=el('tr',th);
+  for(const title of ['№ п/п','Назначения']){const c=el('th',h1,title);c.rowSpan=2;c.scope='col';}
+  const dh=el('th',h1,'Дата');dh.colSpan=16;dh.scope='colgroup';dh.style.textAlign='center';const ih=el('th',h1,'Исследования');ih.rowSpan=2;ih.scope='col';
+  for(let i=0;i<16;i++){const day=new Date(today.getFullYear(),today.getMonth(),today.getDate()+i);const c=el('th',h2,String(day.getDate()).padStart(2,'0')+'/'+String(day.getMonth()+1).padStart(2,'0'));c.scope='col';c.className='dt';}
+  const b=el('tbody',t);lines.forEach((text,i)=>{const r=el('tr',b);el('td',r,String(i+1)).className='n';el('td',r,text).className='drug';for(let j=0;j<16;j++)el('td',r,'');el('td',r,'');});
+  const sg=el('table',page);sg.className='sign';const sb=el('tbody',sg);for(const k of ['Подпись врача','Подпись м/с']){const r=el('tr',sb);el('th',r,k).scope='row';el('td',r,'');}
+ }
 }
 function expanded(parent,o,p){
  if(tab===0){const g=group(parent,'Чек-лист перевязки');for(const k of ['Дренажи','Швы','Электроды','ЦВК']){const d=group(g,k);field(d,o,k+'status','Статус','select',['На месте','Снято / удалено','Нет / не применимо']);field(d,o,k+'date','Дата снятия / удаления','date');field(d,o,k+'note','Заметка','memo');}memo(group(parent,'Осложнения'),o,'Заметки об осложнениях');}
