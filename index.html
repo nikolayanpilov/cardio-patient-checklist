@@ -66,7 +66,7 @@ function printOrders(p){
  const hdr=el('table',sheet);hdr.className='hdr';const hr=el('tr',el('tbody',hdr));
  for(const [k,v,w] of [['ФИО',p.card.name,'28%'],['Палата',p.card.room,'9%'],['№ и/б',p.card.ib,'14%'],['Лечащий врач','Курасов Н.О.','27%'],['Канал','','22%']]){const c=el('td',hr);c.style.width=w;el('strong',c,k+': ');c.append(d.createTextNode(String(v??'')));}
  for(const [k,v] of [['Ds',p.form.Ds],['Аллергия',p.form['Аллергии']]]){const l=el('div',sheet);l.className='line';el('strong',l,k+': ');l.append(d.createTextNode(String(v??'')));}
- const lines=(p.form.drugs??[]).map(orderLine).filter(Boolean), total=Math.max(14,lines.length);
+ const drugLines=(p.form.drugs??[]).map(orderLine).filter(Boolean), lines=[...drugLines,...Array(Math.max(0,12-drugLines.length)).fill(''),'Контроль АД, ЧСС, SpO2, диурез','ОАК, Б/х, КГ, КЩС, Тропонин I, ЭКГ Cito!'], total=lines.length;
  const t=el('table',sheet);t.className='orders';const cg=el('colgroup',t);for(const w of [5.5,25.5,...Array(16).fill(3.6),11.4])el('col',cg).style.width=w+'%';
  const th=el('thead',t), h1=el('tr',th), h2=el('tr',th);
  for(const [title,rs] of [['№ п/п',2],['Назначения',2]]){const c=el('th',h1,title);c.rowSpan=rs;c.scope='col';}
